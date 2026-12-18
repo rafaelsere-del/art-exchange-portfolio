@@ -11,7 +11,6 @@ const DEMO_CARDS = [
   { id: "d5", title: "Salt and distance",     artist: "Stefan Müller",  place: "Vienna",     medium: "Oil on linen · 70×90",     ph: "sd-ph-5" },
 ];
 
-const YOUR_WORK = { title: "Your work", ph: "sd-ph-you" };
 const THRESHOLD = 90;
 const MATCH_AFTER_LIKES = 2;
 const MATCH_AFTER_SWIPES = 3;
@@ -20,7 +19,14 @@ const reducedMotion = () =>
   typeof window !== "undefined" &&
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export default function SwipeDemo({ onJoin }) {
+const PH = ["sd-ph-1", "sd-ph-2", "sd-ph-3", "sd-ph-4", "sd-ph-5"];
+
+export default function SwipeDemo({ cards, yourWorkUrl, onJoin }) {
+  // Cards from settings/homepage (admin "Swipe demo"), or the placeholder deck.
+  const deck = cards?.length >= 2
+    ? cards.map((c, i) => ({ ...c, ph: PH[i % PH.length] }))
+    : DEMO_CARDS;
+
   const [index, setIndex] = useState(0);
   const [likes, setLikes] = useState([]);
   const [swipes, setSwipes] = useState(0);
@@ -43,9 +49,9 @@ export default function SwipeDemo({ onJoin }) {
   const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
   useEffect(() => () => { clearHint(); timers.current.forEach(clearTimeout); }, []);
 
-  const card = DEMO_CARDS[index % DEMO_CARDS.length];
-  const nextCard = DEMO_CARDS[(index + 1) % DEMO_CARDS.length];
-  const thirdCard = DEMO_CARDS[(index + 2) % DEMO_CARDS.length];
+  const card = deck[index % deck.length];
+  const nextCard = deck[(index + 1) % deck.length];
+  const thirdCard = deck[(index + 2) % deck.length];
 
   /* ── Hint: the top card nudges right, then left, so people see the gesture ── */
   const playHint = useCallback(() => {
@@ -190,17 +196,17 @@ export default function SwipeDemo({ onJoin }) {
           <div className="sd-match-eyebrow">◇ It's a match</div>
           <div className="sd-match-pair">
             <div className="sd-match-art sd-match-left">
-              <div className={`sd-art ${YOUR_WORK.ph}`} />
+              <Art art={{ imageUrl: yourWorkUrl, ph: "sd-ph-you", title: "Your work" }} />
               <span>Your work</span>
             </div>
             <div className="sd-match-swap">⇄</div>
             <div className="sd-match-art sd-match-right">
-              <div className={`sd-art ${match.ph}`} />
+              <Art art={match} />
               <span>{match.title}</span>
             </div>
           </div>
           <p className="sd-match-text">
-            {match.artist.split(" ")[0]} also resonated with your work.
+            {match.artist ? match.artist.split(" ")[0] : "The artist"} also resonated with your work.
             Propose an exchange: your piece for theirs. No money, no galleries.
           </p>
           <button className="sd-match-cta" onClick={onJoin}>Join to swipe real work →</button>
@@ -219,14 +225,23 @@ function Card({ art, className }) {
   );
 }
 
+function Art({ art }) {
+  return (
+    <div className={`sd-art ${art.ph || ""}`}>
+      {art.imageUrl && <img src={art.imageUrl} alt={art.title || ""} draggable={false} loading="eager" />}
+    </div>
+  );
+}
+
 function CardBody({ art }) {
+  const byline = [art.artist, art.place].filter(Boolean).join(" · ");
   return (
     <>
-      <div className={`sd-art ${art.ph}`} />
+      <Art art={art} />
       <div className="sd-meta">
         <div className="sd-title">{art.title}</div>
-        <div className="sd-artist">{art.artist} · {art.place}</div>
-        <div className="sd-medium">{art.medium}</div>
+        {byline && <div className="sd-artist">{byline}</div>}
+        {art.medium && <div className="sd-medium">{art.medium}</div>}
       </div>
     </>
   );

@@ -1,0 +1,175 @@
+import { useState } from "react";
+import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
+import { storage } from "../firebase";
+import { RADIUS } from "../styles/theme";
+
+/* Admin editor for the homepage swipe demo.
+   Cards are saved in settings/homepage as `swipeDemo`, the match image as `swipeDemoYourWork`. */
+
+const MAX_CARDS = 6;
+const MAX_MB = 5;
+
+const input = {
+  width: "100%", padding: "7px 9px", fontSize: "0.72rem", border: "1px solid rgba(0,0,0,0.15)",
+  borderRadius: RADIUS, fontFamily: "'DM Sans',sans-serif", background: "white", boxSizing: "border-box",
+};
+const smallBtn = {
+  padding: "5px 9px", fontSize: "0.62rem", border: "1px solid rgba(0,0,0,0.15)", background: "white",
+  borderRadius: RADIUS, cursor: "pointer", fontFamily: "'DM Sans',sans-serif",
+};
+const label = { fontSize: "0.6rem", color: "#6a7260", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 3 };
+
+async function uploadImage(file, uid) {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
+  if (file.size > MAX_MB * 1024 * 1024) throw new Error(`Image is over ${MAX_MB} MB. Please use a smaller one.`);
+  const safeName = file.name.replace(/[^a-zA-Z0-9._]/g, "_");
+  const ref = storageRef(storage, `artworks/${uid}/swipe-demo_${Date.now()}_${safeName}`);
+  await uploadBytes(ref, file);
+  return getDownloadURL(ref);
+}
+
+export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = null, onChange, onYourWorkChange }) {
+  const [busy, setBusy] = useState(null); // card id or "your-work" while uploading
+  const [error, setError] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const update = (id, patch) => onChange(cards.map(c => (c.id === id ? { ...c, ...patch } : c)));
+  const remove = (id) => onChange(cards.filter(c => c.id !== id));
+  const move = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= cards.length) return;
+    const next = [...cards];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+
+  const addFromUpload = async (file) => {
+    if (!file || cards.length >= MAX_CARDS) return;
+    const id = `sd_${Date.now()}`;
+    setError(""); setBusy(id);
+    try {
+      const imageUrl = await uploadImage(file, user.uid);
+      const title = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      onChange([...cards, { id, imageUrl, title, artist: "", place: "", medium: "" }]);
+    } catch (e) {
+      setError(e.message || "Upload failed.");
+    } finally { setBusy(null); }
+  };
+
+  const replaceImage = async (id, file) => {
+    if (!file) return;
+    setError(""); setBusy(id);
+    try { update(id, { imageUrl: await uploadImage(file, user.uid) }); }
+    catch (e) { setError(e.message || "Upload failed."); }
+    finally { setBusy(null); }
+  };
+
+  const addFromPlatform = (u, art) => {
+    if (cards.length >= MAX_CARDS) return;
+    onChange([...cards, {
+      id: `sd_${u.uid}_${art.id}`,
+      imageUrl: art.imageUrl,
+      title: art.title || "Untitled",
+      artist: u.name || "",
+      place: u.location || "",
+      medium: [art.medium, art.size].filter(Boolean).join(" · "),
+    }]);
+  };
+
+  const setYourWork = async (file) => {
+    if (!file) return;
+    setError(""); setBusy("your-work");
+    try { onYourWorkChange(await uploadImage(file, user.uid)); }
+    catch (e) { setError(e.message || "Upload failed."); }
+    finally { setBusy(null); }
+  };
+
+  const platformArt = (users || [])
+    .filter(u => u.hasArtwork)
+    .flatMap(u => u.artworks.filter(a => a.imageUrl?.startsWith("https://")).map(a => ({ u, a })));
+
+  return (
+    <div style={{ background: "white", borderRadius: RADIUS, padding: "24px 28px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)", marginBottom: 24 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+        <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "1.3rem", fontWeight: 600 }}>Swipe demo</div>
+        <div style={{ fontSize: "0.62rem", color: "#6a7260" }}>{cards.length}/{MAX_CARDS} cards</div>
+      </div>
+      <p style={{ fontSize: "0.72rem", color: "#6a7260", marginBottom: 16, lineHeight: 1.6 }}>
+        The cards visitors swipe in the homepage hero. Add at least 3. Portrait images (3:4) look best.
+        Only use work you have permission to show. With fewer than 2 cards the homepage shows the placeholder deck.
+      </p>
+
+      {error && <div style={{ fontSize: "0.7rem", color: "#a33", marginBottom: 12 }}>{error}</div>}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+        {cards.map((c, i) => (
+          <div key={c.id} style={{ display: "flex", gap: 12, padding: 10, border: "1px solid rgba(0,0,0,0.1)", borderRadius: RADIUS, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <label style={{ width: 72, height: 96, borderRadius: RADIUS, overflow: "hidden", background: "#e8e4db", flexShrink: 0, cursor: "pointer", position: "relative", display: "block" }} title="Replace image">
+              {c.imageUrl && <img src={c.imageUrl} alt={c.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+              {busy === c.id && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.7)", fontSize: "0.6rem" }}>Uploading</span>}
+              <input type="file" accept="image/*" hidden onChange={e => replaceImage(c.id, e.target.files?.[0])} />
+            </label>
+            <div style={{ flex: 1, minWidth: 200, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div><div style={label}>Title</div><input style={input} value={c.title} onChange={e => update(c.id, { title: e.target.value })} /></div>
+              <div><div style={label}>Artist</div><input style={input} value={c.artist} onChange={e => update(c.id, { artist: e.target.value })} /></div>
+              <div><div style={label}>Place</div><input style={input} value={c.place} placeholder="e.g. Montevideo" onChange={e => update(c.id, { place: e.target.value })} /></div>
+              <div><div style={label}>Medium and size</div><input style={input} value={c.medium} placeholder="e.g. Oil on canvas · 60×80" onChange={e => update(c.id, { medium: e.target.value })} /></div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <button style={smallBtn} onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
+              <button style={smallBtn} onClick={() => move(i, 1)} disabled={i === cards.length - 1} aria-label="Move down">↓</button>
+              <button style={{ ...smallBtn, color: "#a33" }} onClick={() => remove(c.id)}>Remove</button>
+            </div>
+          </div>
+        ))}
+        {busy && busy.startsWith("sd_") && !cards.some(c => c.id === busy) && (
+          <div style={{ fontSize: "0.7rem", color: "#6a7260" }}>Uploading image…</div>
+        )}
+      </div>
+
+      {cards.length < MAX_CARDS && (
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+          <label style={{ ...smallBtn, padding: "9px 14px", background: "#14120e", color: "#f7f5f0", border: "none" }}>
+            Upload image
+            <input type="file" accept="image/*" hidden onChange={e => { addFromUpload(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {platformArt.length > 0 && (
+            <button style={{ ...smallBtn, padding: "9px 14px" }} onClick={() => setPicking(p => !p)}>
+              {picking ? "Close" : "Pick from platform artworks"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {picking && (
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
+          {platformArt.map(({ u, a }) => {
+            const added = cards.some(c => c.id === `sd_${u.uid}_${a.id}`);
+            return (
+              <div key={u.uid + a.id} onClick={() => !added && addFromPlatform(u, a)}
+                style={{ width: 90, cursor: added ? "default" : "pointer", opacity: added ? 0.4 : 1, border: "1px solid rgba(0,0,0,0.1)", borderRadius: RADIUS, overflow: "hidden" }}>
+                <img src={a.imageUrl} alt={a.title} style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }} />
+                <div style={{ padding: "4px 6px", fontSize: "0.56rem", lineHeight: 1.3 }}>{a.title || "Untitled"}<br /><span style={{ color: "#6a7260" }}>{u.name}</span></div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div style={{ borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 14, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ width: 54, height: 70, borderRadius: RADIUS, overflow: "hidden", background: "#e8e4db", flexShrink: 0 }}>
+          {yourWork && <img src={yourWork} alt="Your work" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+        </div>
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>Match screen image</div>
+          <div style={{ fontSize: "0.65rem", color: "#6a7260", lineHeight: 1.5 }}>Shown as "Your work" next to the matched piece. Optional.</div>
+        </div>
+        <label style={smallBtn}>
+          {busy === "your-work" ? "Uploading…" : yourWork ? "Replace" : "Upload"}
+          <input type="file" accept="image/*" hidden onChange={e => setYourWork(e.target.files?.[0])} />
+        </label>
+        {yourWork && <button style={{ ...smallBtn, color: "#a33" }} onClick={() => onYourWorkChange(null)}>Remove</button>}
+      </div>
+    </div>
+  );
+}

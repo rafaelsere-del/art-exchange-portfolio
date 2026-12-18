@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import { RADIUS } from "../styles/theme";
 import ArtSVG from "../components/ArtSVG";
 import OutreachPage from "./OutreachPage";
+import SwipeDemoAdmin from "../components/SwipeDemoAdmin";
 import { templateAceptacion } from "./emailTemplates";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -302,8 +303,21 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
       };
     }).filter(Boolean);
 
+    const swipeDemo = (homepageConfig.swipeDemo || [])
+      .filter(c => safeUrl(c.imageUrl))
+      .map(c => ({
+        id: c.id,
+        imageUrl: c.imageUrl,
+        title: (c.title || "Untitled").trim(),
+        artist: (c.artist || "").trim(),
+        place: (c.place || "").trim(),
+        medium: (c.medium || "").trim(),
+      }));
+
     await setDoc(doc(db, "settings", "homepage"), {
       ...homepageConfig,
+      swipeDemo,
+      swipeDemoYourWork: safeUrl(homepageConfig.swipeDemoYourWork),
       artistSnapshots,
       artworkSnapshots,
       heroSnapshots,
@@ -867,6 +881,15 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
               <div style={{ padding: 40, textAlign: "center", color: "#6a7260" }}>Loading...</div>
             ) : (
               <>
+                <SwipeDemoAdmin
+                  user={user}
+                  users={users}
+                  cards={homepageConfig.swipeDemo || []}
+                  yourWork={homepageConfig.swipeDemoYourWork || null}
+                  onChange={swipeDemo => setHomepageConfig(cfg => ({ ...cfg, swipeDemo }))}
+                  onYourWorkChange={swipeDemoYourWork => setHomepageConfig(cfg => ({ ...cfg, swipeDemoYourWork }))}
+                />
+
                 <div style={{ background: "white", borderRadius: RADIUS, padding: "24px 28px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)", marginBottom: 24 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
                     <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "1.3rem", fontWeight: 600 }}>Featured Artists</div>

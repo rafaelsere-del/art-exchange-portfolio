@@ -204,6 +204,8 @@ export default function HomePage({ setPage }) {
   const [heroArtworks, setHeroArtworks] = useState([]);
   const [artists, setArtists]           = useState(MOCK_ARTISTS);
   const [menuOpen, setMenuOpen]         = useState(false);
+  const [swipeCards, setSwipeCards]     = useState(null);
+  const [swipeYourWork, setSwipeYourWork] = useState(null);
 
   useEffect(() => {
     getDoc(doc(db, "settings", "homepage")).then((snap) => {
@@ -211,6 +213,8 @@ export default function HomePage({ setPage }) {
       const data = snap.data();
       if (data.heroSnapshots?.length)   setHeroArtworks(data.heroSnapshots);
       if (data.artistSnapshots?.length) setArtists(data.artistSnapshots);
+      if (data.swipeDemo?.length >= 2)  setSwipeCards(data.swipeDemo);
+      if (data.swipeDemoYourWork)       setSwipeYourWork(data.swipeDemoYourWork);
     }).catch(() => {});
   }, []);
 
@@ -300,7 +304,7 @@ export default function HomePage({ setPage }) {
         <div className="hero-right">
           <img src="/images/hero.jpg" alt="" aria-hidden="true" className="hero-image hero-image-dim" />
           <div className="hero-demo">
-            <SwipeDemo onJoin={() => setPage("auth")} />
+            <SwipeDemo cards={swipeCards} yourWorkUrl={swipeYourWork} onJoin={() => setPage("auth")} />
           </div>
         </div>
       </section>
