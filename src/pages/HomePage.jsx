@@ -3,6 +3,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import ManifestoGrid from "../components/ManifestoGrid";
 import WaitlistForm from "../components/WaitlistForm";
+import SwipeDemo from "../components/SwipeDemo";
 import "./HomePage.css";
 
 const HERO_FALLBACK = [
@@ -297,7 +298,10 @@ export default function HomePage({ setPage }) {
         </div>
 
         <div className="hero-right">
-          <img src="/images/hero.jpg" alt="Hero artwork" className="hero-image" />
+          <img src="/images/hero.jpg" alt="" aria-hidden="true" className="hero-image hero-image-dim" />
+          <div className="hero-demo">
+            <SwipeDemo onJoin={() => setPage("auth")} />
+          </div>
         </div>
       </section>
 
