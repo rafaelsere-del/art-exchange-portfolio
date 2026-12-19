@@ -204,18 +204,18 @@ export default function HomePage({ setPage }) {
   const [heroArtworks, setHeroArtworks] = useState([]);
   const [artists, setArtists]           = useState(MOCK_ARTISTS);
   const [menuOpen, setMenuOpen]         = useState(false);
-  const [swipeCards, setSwipeCards]     = useState(null);
+  const [swipeCards, setSwipeCards]     = useState(undefined); // undefined = still loading
   const [swipeYourWork, setSwipeYourWork] = useState(null);
 
   useEffect(() => {
     getDoc(doc(db, "settings", "homepage")).then((snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) { setSwipeCards(null); return; }
       const data = snap.data();
       if (data.heroSnapshots?.length)   setHeroArtworks(data.heroSnapshots);
       if (data.artistSnapshots?.length) setArtists(data.artistSnapshots);
-      if (data.swipeDemo?.length >= 2)  setSwipeCards(data.swipeDemo);
+      setSwipeCards(data.swipeDemo?.length >= 2 ? data.swipeDemo : null);
       if (data.swipeDemoYourWork)       setSwipeYourWork(data.swipeDemoYourWork);
-    }).catch(() => {});
+    }).catch(() => setSwipeCards(null));
   }, []);
 
   const heroTiles = heroArtworks.length ? heroArtworks : HERO_FALLBACK;

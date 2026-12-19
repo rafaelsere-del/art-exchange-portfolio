@@ -23,6 +23,7 @@ const PH = ["sd-ph-1", "sd-ph-2", "sd-ph-3", "sd-ph-4", "sd-ph-5"];
 
 export default function SwipeDemo({ cards, yourWorkUrl, onJoin }) {
   // Cards from settings/homepage (admin "Swipe demo"), or the placeholder deck.
+  const loading = cards === undefined;
   const deck = cards?.length >= 2
     ? cards.map((c, i) => ({ ...c, ph: PH[i % PH.length] }))
     : DEMO_CARDS;
@@ -64,7 +65,7 @@ export default function SwipeDemo({ cards, yourWorkUrl, onJoin }) {
   }, []);
 
   useEffect(() => {
-    if (touched || match) return;
+    if (touched || match || loading) return;
     const el = rootRef.current;
     if (!el) return;
     let loop;
@@ -78,7 +79,7 @@ export default function SwipeDemo({ cards, yourWorkUrl, onJoin }) {
     }, { threshold: 0.5 });
     io.observe(el);
     return () => { io.disconnect(); clearInterval(loop); clearHint(); };
-  }, [touched, match, playHint]);
+  }, [touched, match, playHint, loading]);
 
   const stopHint = () => {
     if (touched) return;
@@ -149,6 +150,17 @@ export default function SwipeDemo({ cards, yourWorkUrl, onJoin }) {
   const progress = Math.max(-1, Math.min(1, dx / THRESHOLD));
   const likeOpacity = Math.max(0, progress);
   const passOpacity = Math.max(0, -progress);
+
+  if (loading) {
+    // Real cards are still loading: show an empty card so the placeholders never flash.
+    return (
+      <div className="sd" ref={rootRef}>
+        <div className="sd-label"><span className="sd-dot" /> Try it · drag the card</div>
+        <div className="sd-stack"><div className="sd-card sd-card-loading" /></div>
+        <div className="sd-actions" style={{ visibility: "hidden" }}><button className="sd-btn">✕</button></div>
+      </div>
+    );
+  }
 
   return (
     <div className="sd" ref={rootRef}>
