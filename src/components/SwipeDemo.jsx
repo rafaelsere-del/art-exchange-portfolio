@@ -228,7 +228,15 @@ function Card({ art, className }) {
 function Art({ art }) {
   return (
     <div className={`sd-art ${art.ph || ""}`}>
-      {art.imageUrl && <img src={art.imageUrl} alt={art.title || ""} draggable={false} loading="eager" />}
+      {art.imageUrl && (
+        <img
+          src={art.imageUrl}
+          alt={art.title || ""}
+          draggable={false}
+          loading="eager"
+          onError={e => { e.currentTarget.style.display = "none"; }}
+        />
+      )}
     </div>
   );
 }

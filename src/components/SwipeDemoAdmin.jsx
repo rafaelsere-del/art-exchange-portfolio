@@ -19,12 +19,40 @@ const smallBtn = {
 };
 const label = { fontSize: "0.6rem", color: "#6a7260", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 3 };
 
+const MAX_SIDE = 1600;
+const isHeic = (file) => /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+
+/* Every upload is turned into a JPG of at most 1600px a side, so it shows in every browser
+   (iPhone photos are often HEIC/HEIF, which Chrome and Firefox can't display) and loads fast. */
+async function toJpeg(file) {
+  let source = file;
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(source);
+  } catch {
+    if (!isHeic(file)) throw new Error("This image format isn't supported. Please use JPG or PNG.");
+    const { default: heic2any } = await import("heic2any");
+    const out = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+    source = Array.isArray(out) ? out[0] : out;
+    bitmap = await createImageBitmap(source);
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Could not process the image."))), "image/jpeg", 0.85));
+}
+
 async function uploadImage(file, uid) {
-  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
-  if (file.size > MAX_MB * 1024 * 1024) throw new Error(`Image is over ${MAX_MB} MB. Please use a smaller one.`);
-  const safeName = file.name.replace(/[^a-zA-Z0-9._]/g, "_");
-  const ref = storageRef(storage, `artworks/${uid}/swipe-demo_${Date.now()}_${safeName}`);
-  await uploadBytes(ref, file);
+  if (!file.type.startsWith("image/") && !isHeic(file)) throw new Error("Please choose an image file.");
+  if (file.size > MAX_MB * 4 * 1024 * 1024) throw new Error(`Image is over ${MAX_MB * 4} MB. Please use a smaller one.`);
+  const jpeg = await toJpeg(file);
+  const base = file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9._]/g, "_").slice(0, 60);
+  const ref = storageRef(storage, `artworks/${uid}/swipe-demo_${Date.now()}_${base}.jpg`);
+  await uploadBytes(ref, jpeg, { contentType: "image/jpeg" });
   return getDownloadURL(ref);
 }
 
@@ -107,7 +135,7 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
             <label style={{ width: 72, height: 96, borderRadius: RADIUS, overflow: "hidden", background: "#e8e4db", flexShrink: 0, cursor: "pointer", position: "relative", display: "block" }} title="Replace image">
               {c.imageUrl && <img src={c.imageUrl} alt={c.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
               {busy === c.id && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.7)", fontSize: "0.6rem" }}>Uploading</span>}
-              <input type="file" accept="image/*" hidden onChange={e => replaceImage(c.id, e.target.files?.[0])} />
+              <input type="file" accept="image/*,.heic,.heif" hidden onChange={e => replaceImage(c.id, e.target.files?.[0])} />
             </label>
             <div style={{ flex: 1, minWidth: 200, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <div><div style={label}>Title</div><input style={input} value={c.title} onChange={e => update(c.id, { title: e.target.value })} /></div>
@@ -131,7 +159,7 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
           <label style={{ ...smallBtn, padding: "9px 14px", background: "#14120e", color: "#f7f5f0", border: "none" }}>
             Upload image
-            <input type="file" accept="image/*" hidden onChange={e => { addFromUpload(e.target.files?.[0]); e.target.value = ""; }} />
+            <input type="file" accept="image/*,.heic,.heif" hidden onChange={e => { addFromUpload(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           {platformArt.length > 0 && (
             <button style={{ ...smallBtn, padding: "9px 14px" }} onClick={() => setPicking(p => !p)}>
@@ -166,7 +194,7 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
         </div>
         <label style={smallBtn}>
           {busy === "your-work" ? "Uploading…" : yourWork ? "Replace" : "Upload"}
-          <input type="file" accept="image/*" hidden onChange={e => setYourWork(e.target.files?.[0])} />
+          <input type="file" accept="image/*,.heic,.heif" hidden onChange={e => setYourWork(e.target.files?.[0])} />
         </label>
         {yourWork && <button style={{ ...smallBtn, color: "#a33" }} onClick={() => onYourWorkChange(null)}>Remove</button>}
       </div>
