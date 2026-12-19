@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage } from "../firebase";
+import { doc, setDoc } from "firebase/firestore";
+import { storage, db } from "../firebase";
 import { RADIUS } from "../styles/theme";
 
 /* Admin editor for the homepage swipe demo.
@@ -60,6 +61,7 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
   const [busy, setBusy] = useState(null); // card id or "your-work" while uploading
   const [error, setError] = useState("");
   const [picking, setPicking] = useState(false);
+  const [yourWorkMsg, setYourWorkMsg] = useState("");
 
   const update = (id, patch) => onChange(cards.map(c => (c.id === id ? { ...c, ...patch } : c)));
   const remove = (id) => onChange(cards.filter(c => c.id !== id));
@@ -104,12 +106,27 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
     }]);
   };
 
+  // The match image saves itself straight away, so it can't be lost by forgetting "Save homepage".
+  const saveYourWork = async (url) => {
+    onYourWorkChange(url);
+    await setDoc(doc(db, "settings", "homepage"), { swipeDemoYourWork: url, updatedAt: new Date(), updatedBy: user.uid }, { merge: true });
+  };
+
   const setYourWork = async (file) => {
     if (!file) return;
-    setError(""); setBusy("your-work");
-    try { onYourWorkChange(await uploadImage(file, user.uid)); }
-    catch (e) { setError(e.message || "Upload failed."); }
-    finally { setBusy(null); }
+    setYourWorkMsg(""); setBusy("your-work");
+    try {
+      await saveYourWork(await uploadImage(file, user.uid));
+      setYourWorkMsg("Saved. It now shows on the match screen.");
+    } catch (e) {
+      console.error("Match image upload failed", e);
+      setYourWorkMsg(`Upload failed: ${e.message || e.code || "unknown error"}`);
+    } finally { setBusy(null); }
+  };
+
+  const removeYourWork = async () => {
+    try { await saveYourWork(null); setYourWorkMsg("Removed."); }
+    catch (e) { setYourWorkMsg(`Could not remove: ${e.message || e.code}`); }
   };
 
   const platformArt = (users || [])
@@ -190,13 +207,14 @@ export default function SwipeDemoAdmin({ user, users, cards = [], yourWork = nul
         </div>
         <div style={{ flex: 1, minWidth: 180 }}>
           <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>Match screen image</div>
-          <div style={{ fontSize: "0.65rem", color: "#6a7260", lineHeight: 1.5 }}>Shown as "Your work" next to the matched piece. Optional.</div>
+          <div style={{ fontSize: "0.65rem", color: "#6a7260", lineHeight: 1.5 }}>Shown as "Your work" next to the matched piece. Optional. Saves on its own.</div>
+          {yourWorkMsg && <div style={{ fontSize: "0.68rem", marginTop: 4, color: yourWorkMsg.startsWith("Saved") || yourWorkMsg === "Removed." ? "#5a7a5e" : "#a33" }}>{yourWorkMsg}</div>}
         </div>
-        <label style={smallBtn}>
+        <label style={{ ...smallBtn, padding: "9px 14px", display: "inline-block" }}>
           {busy === "your-work" ? "Uploading…" : yourWork ? "Replace" : "Upload"}
-          <input type="file" accept="image/*,.heic,.heif" hidden onChange={e => setYourWork(e.target.files?.[0])} />
+          <input type="file" accept="image/*,.heic,.heif" hidden onChange={e => { setYourWork(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
-        {yourWork && <button style={{ ...smallBtn, color: "#a33" }} onClick={() => onYourWorkChange(null)}>Remove</button>}
+        {yourWork && <button style={{ ...smallBtn, color: "#a33", padding: "9px 14px" }} onClick={removeYourWork}>Remove</button>}
       </div>
     </div>
   );
