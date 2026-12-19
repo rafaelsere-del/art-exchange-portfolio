@@ -1,10 +1,40 @@
 import { useState, useRef } from "react";
 import { db, storage } from "../firebase";
 import { collection, addDoc, getDocs, query, where, updateDoc, doc } from "firebase/firestore";
-import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
+import { ref as storageRef, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { Field, FieldArea } from "../components/Fields";
 import { btnPrimary, btnAccent, btnOutline, RADIUS } from "../styles/theme";
 import { toJpeg, withTimeout } from "../utils/images";
+
+/* Upload with a progress percentage. If no bytes move for 30 seconds the upload is cancelled
+   and the error says where it stopped, instead of leaving the button spinning. */
+function uploadWithProgress(ref, blob, onPct) {
+  return new Promise((resolve, reject) => {
+    const task = uploadBytesResumable(ref, blob, { contentType: blob.type || "image/jpeg" });
+    let last = 0, pct = 0;
+    let stall = setTimeout(stalled, 30000);
+    function stalled() {
+      task.cancel();
+      reject(new Error(`Your application was saved, but the image upload stopped at ${pct}%. Check your connection and tap the button to try the image again.`));
+    }
+    task.on("state_changed",
+      snap => {
+        if (snap.bytesTransferred !== last) {
+          last = snap.bytesTransferred;
+          clearTimeout(stall); stall = setTimeout(stalled, 30000);
+        }
+        pct = snap.totalBytes ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100) : 0;
+        onPct(pct);
+      },
+      err => {
+        clearTimeout(stall);
+        if (err?.code === "storage/canceled") return; // already rejected by stalled()
+        reject(new Error(`Your application was saved, but the image upload failed (${err?.code || err?.message || "unknown"}). Tap the button to try the image again.`));
+      },
+      () => { clearTimeout(stall); resolve(); }
+    );
+  });
+}
 
 export default function ApplyPage({ settings, setPage }) {
   const [step, setStep] = useState(1);
@@ -124,9 +154,8 @@ export default function ApplyPage({ settings, setPage }) {
 
         setSavingStep("Uploading image…");
         const fileRef2 = storageRef(storage, `applications/${id}/artwork.jpg`);
-        await withTimeout(uploadBytes(fileRef2, upload, { contentType: upload.type || "image/jpeg" }), 90000,
-          "Your application was saved, but the image upload timed out. Tap submit to try the image again.");
-        const url = await getDownloadURL(fileRef2);
+        await uploadWithProgress(fileRef2, upload, pct => setSavingStep(`Uploading image… ${pct}%`));
+        const url = await withTimeout(getDownloadURL(fileRef2), 20000, "Getting the image link timed out. Tap submit to try again.");
         imageUrl = url;
         await withTimeout(updateDoc(doc(db, "applications", id), { artworkImageUrl: url }), 20000,
           "Your application was saved, but linking the image timed out. Tap submit to try again.");
