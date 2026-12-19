@@ -2,6 +2,9 @@
 import { storage, auth } from "./firebase";
 import { ref, uploadBytesResumable, uploadBytes, getDownloadURL } from "firebase/storage";
 import { onAuthStateChanged } from "firebase/auth";
+import { db } from "./firebase";
+import { collection, addDoc, updateDoc, doc, getDocs, query, where } from "firebase/firestore";
+import { toJpeg, withTimeout } from "./utils/images";
 
 const out = document.getElementById("log");
 const t0 = performance.now();
@@ -47,5 +50,40 @@ onAuthStateChanged(auth, async user => {
       new Promise((_, rej) => setTimeout(() => rej(new Error("timeout 40s")), 40000))]);
     log("  DONE");
   } catch (e) { log("  ERROR", e.code || "", e.message); }
+
+  // TEST 3: the full ApplyPage flow with a HEIF photo
+  log("TEST 3 full apply flow with a HEIF photo");
+  try {
+    log("  duplicate check…");
+    try {
+      const ex = await withTimeout(getDocs(query(collection(db, "applications"), where("email", "==", "uploadtest@example.com"), where("status", "in", ["pending", "accepted"]))), 12000, "timeout");
+      log("  duplicate check ok, found", ex.size);
+    } catch (e) { log("  duplicate check failed (skipped):", e.code || "", e.message); }
+
+    log("  addDoc…");
+    const d = await withTimeout(addDoc(collection(db, "applications"), {
+      name: "Upload test (Claude, please delete)", email: "uploadtest@example.com", bio: "test", location: "test",
+      artistStatement: "test", artworkTitle: "test", artworkDescription: "test", artworkImageUrl: null,
+      status: "pending", createdAt: new Date(),
+    }), 20000, "addDoc timeout");
+    log("  addDoc ok", d.id);
+
+    const res = await fetch("/uploadtest.heif");
+    const file = new File([await res.blob()], "IMG_1234.heic", { type: "image/heif" });
+    log("  heif file", file.size, "bytes; converting…");
+    const jpeg = await toJpeg(file, step => log("   step:", step));
+    log("  converted to", jpeg.type, jpeg.size, "bytes");
+
+    const ok = await resumable(`applications/${d.id}/artwork.jpg`, jpeg);
+    if (ok) {
+      const url = await getDownloadURL(ref(storage, `applications/${d.id}/artwork.jpg`));
+      log("  url ok");
+      try { await withTimeout(updateDoc(doc(db, "applications", d.id), { artworkImageUrl: url }), 20000, "updateDoc timeout"); log("  updateDoc ok"); }
+      catch (e) { log("  updateDoc ERROR", e.code || "", e.message); }
+      const n = await fetch("/api/notify-application", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Upload test (Claude, please delete)", email: "uploadtest@example.com", artworkTitle: "test", artworkImageUrl: url }) });
+      log("  notify-application:", n.status, await n.text());
+    }
+  } catch (e) { log("  TEST 3 ERROR", e.code || "", e.message); }
   log("FINISHED");
 }, { once: true });
