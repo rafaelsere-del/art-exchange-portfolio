@@ -27,6 +27,14 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          main: 'index.html',
+          uploadtest: 'upload-test.html', // TEMPORARY diagnostic page
+        },
+      },
+    },
     server: {
       proxy: {
         '/api/anthropic': {
