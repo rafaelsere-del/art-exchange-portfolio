@@ -51,6 +51,8 @@ export default function AdminPage({ user, setPage, settings = {}, setSettings })
 
   // New acquisition state
   const [applications, setApplications] = useState([]);
+  const [appFilter, setAppFilter] = useState("pending");
+  const [openAppId, setOpenAppId] = useState(null);
   const [invitations, setInvitations] = useState([]);
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -475,10 +477,21 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
         .admin-table th { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.12em; color: #6a7260; padding: 10px 14px; text-align: left; border-bottom: 1px solid rgba(0,0,0,0.08); }
         .admin-table td { font-size: 0.78rem; padding: 12px 14px; border-bottom: 1px solid rgba(0,0,0,0.05); vertical-align: middle; }
         .admin-table tr:hover td { background: rgba(0,0,0,0.02); }
+        @media (max-width: 700px) {
+          .admin-header { padding: 14px 16px !important; gap: 10px; flex-wrap: wrap; }
+          .admin-stats { grid-template-columns: repeat(3, 1fr) !important; }
+          .admin-stats > div { padding: 12px 14px !important; }
+          .admin-stats > div > div:first-child { font-size: 1.5rem !important; }
+          .admin-tabs { padding: 0 8px !important; scrollbar-width: none; }
+          .admin-tabs button { padding: 14px 12px !important; white-space: nowrap; flex-shrink: 0; }
+          .admin-content { padding: 16px 12px !important; }
+          .admin-table { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+          .admin-content input, .admin-content select, .admin-content textarea { font-size: 16px !important; }
+        }
       `}</style>
 
       {/* Header */}
-      <div style={{ background: "#14120e", color: "#f7f5f0", padding: "20px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="admin-header" style={{ background: "#14120e", color: "#f7f5f0", padding: "20px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "1.4rem", fontWeight: 600 }}>
             Axia Art
@@ -490,7 +503,7 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
       </div>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 1, background: "rgba(0,0,0,0.07)" }}>
+      <div className="admin-stats" style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 1, background: "rgba(0,0,0,0.07)" }}>
         {stats.map(s => (
           <div key={s.label} style={{ background: "#f7f5f0", padding: "24px 32px" }}>
             <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: "2.2rem", fontWeight: 600 }}>{s.value}</div>
@@ -500,7 +513,7 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: 0, borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "0 40px", background: "white", overflowX: "auto" }}>
+      <div className="admin-tabs" style={{ display: "flex", gap: 0, borderBottom: "1px solid rgba(0,0,0,0.08)", padding: "0 40px", background: "white", overflowX: "auto" }}>
         {[
           ["users",        "Users"],
           ["artworks",     "Artworks"],
@@ -522,7 +535,7 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
         ))}
       </div>
 
-      <div style={{ padding: "32px 40px" }}>
+      <div className="admin-content" style={{ padding: "32px 40px" }}>
 
         {/* ── USERS TAB ── */}
         {tab === "users" && (
@@ -716,73 +729,92 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
         )}
 
         {/* ── APPLICATIONS TAB ── */}
-        {tab === "applications" && (
-          <div style={{ background: "white", borderRadius: RADIUS, overflow: "hidden", boxShadow: "0 2px 12px rgba(0,0,0,0.06)" }}>
-            {applications.length === 0 ? (
-              <div style={{ padding: 40, textAlign: "center", color: "#6a7260" }}>No applications yet.</div>
-            ) : (
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Applicant</th>
-                    <th>Email</th>
-                    <th>Applied</th>
-                    <th>Status</th>
-                    <th>Artwork</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {applications.map(app => (
-                    <React.Fragment key={app.id}>
-                      <tr>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{app.name}</div>
-                          <div style={{ fontSize: "0.62rem", color: "#6a7260" }}>{app.bio?.slice(0, 40)}{app.bio?.length > 40 ? "…" : ""}</div>
-                        </td>
-                        <td style={{ color: "#6a7260" }}>{app.email}</td>
-                        <td style={{ color: "#6a7260", fontSize: "0.7rem" }}>
-                          {app.createdAt?.toDate?.()?.toLocaleDateString() || "—"}
-                        </td>
-                        <td><Badge status={app.status} /></td>
-                        <td>
-                          {app.artworkImageUrl
-                            ? <button onClick={() => window.open(app.artworkImageUrl, "_blank")} style={btn("#f7f5f0","#14120e")}>View</button>
-                            : <span style={{ fontSize: "0.62rem", color: "#6a7260" }}>None</span>
-                          }
-                        </td>
-                        <td>
-                          {app.status === "pending" && (
-                            <div style={{ display: "flex", gap: 6 }}>
-                              <button onClick={() => acceptApp(app)} style={btn("#5a7a5e22","#5a7a5e")}>Accept</button>
-                              <button onClick={() => setRejectingId(rejectingId === app.id ? null : app.id)} style={btn("#b8953a15","#b8953a")}>Reject</button>
+        {tab === "applications" && (() => {
+          const shown = appFilter === "pending" ? applications.filter(a => a.status === "pending") : applications;
+          const label = { fontSize: "0.58rem", textTransform: "uppercase", letterSpacing: "0.12em", color: "#6a7260", marginBottom: 4 };
+          const text = { fontSize: "0.82rem", lineHeight: 1.6, color: "#14120e", whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
+          return (
+            <div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+                {[["pending", `Pending (${pendingApps})`], ["all", `All (${applications.length})`]].map(([id, l]) => (
+                  <button key={id} onClick={() => setAppFilter(id)}
+                    style={btn(appFilter === id ? "#14120e" : "white", appFilter === id ? "#f7f5f0" : "#6a7260", { border: "1px solid rgba(0,0,0,0.12)" })}>{l}</button>
+                ))}
+              </div>
+
+              {shown.length === 0 && (
+                <div style={{ background: "white", borderRadius: RADIUS, padding: 40, textAlign: "center", color: "#6a7260" }}>
+                  {appFilter === "pending" ? "No pending applications." : "No applications yet."}
+                </div>
+              )}
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {shown.map(app => {
+                  const open = openAppId === app.id;
+                  return (
+                    <div key={app.id} style={{ background: "white", borderRadius: RADIUS, boxShadow: "0 2px 12px rgba(0,0,0,0.06)", overflow: "hidden" }}>
+                      <button onClick={() => setOpenAppId(open ? null : app.id)}
+                        style={{ display: "flex", gap: 14, alignItems: "center", width: "100%", padding: 14, background: "none", border: "none", textAlign: "left", cursor: "pointer", fontFamily: "'DM Sans',sans-serif" }}>
+                        <div style={{ width: 56, height: 70, borderRadius: RADIUS, overflow: "hidden", background: "#e8e4db", flexShrink: 0 }}>
+                          {app.artworkImageUrl && <img src={app.artworkImageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 600, fontSize: "0.88rem", color: "#14120e" }}>{app.name}</span>
+                            <Badge status={app.status} />
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "#6a7260", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{app.email}</div>
+                          <div style={{ fontSize: "0.66rem", color: "#6a7260", marginTop: 2 }}>
+                            {app.createdAt?.toDate?.()?.toLocaleDateString() || "No date"}{app.location ? ` · ${app.location}` : ""}
+                          </div>
+                        </div>
+                        <span style={{ color: "#6a7260", fontSize: "0.9rem", transform: open ? "rotate(90deg)" : "none", transition: "transform .2s" }}>›</span>
+                      </button>
+
+                      {open && (
+                        <div style={{ padding: "4px 14px 16px", borderTop: "1px solid rgba(0,0,0,0.06)" }}>
+                          {app.artworkImageUrl && (
+                            <a href={app.artworkImageUrl} target="_blank" rel="noreferrer" style={{ display: "block", margin: "12px 0" }}>
+                              <img src={app.artworkImageUrl} alt={app.artworkTitle || "Artwork"} style={{ width: "100%", maxHeight: 420, objectFit: "contain", background: "#f7f5f0", borderRadius: RADIUS }} />
+                            </a>
+                          )}
+                          <div style={{ display: "grid", gap: 14, marginTop: 12 }}>
+                            <div><div style={label}>Artwork</div><div style={text}>{app.artworkTitle || "Untitled"}{app.artworkDescription ? ` · ${app.artworkDescription}` : ""}</div></div>
+                            {app.artistStatement && <div><div style={label}>Artist statement</div><div style={text}>{app.artistStatement}</div></div>}
+                            {app.bio && <div><div style={label}>Bio</div><div style={text}>{app.bio}</div></div>}
+                            <div><div style={label}>Email</div><a href={`mailto:${app.email}`} style={{ ...text, color: "#b8953a" }}>{app.email}</a></div>
+                            {app.rejectionReason && <div><div style={label}>Rejection reason</div><div style={text}>{app.rejectionReason}</div></div>}
+                          </div>
+
+                          {app.status === "pending" && rejectingId !== app.id && (
+                            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+                              <button onClick={() => acceptApp(app)} style={btn("#5a7a5e", "white", { flex: 1, padding: "12px 16px" })}>Accept</button>
+                              <button onClick={() => setRejectingId(app.id)} style={btn("#b8953a15", "#b8953a", { flex: 1, padding: "12px 16px" })}>Reject</button>
                             </div>
                           )}
-                        </td>
-                      </tr>
-                      {rejectingId === app.id && (
-                        <tr>
-                          <td colSpan={6} style={{ background: "#fff8f7", padding: "12px 16px" }}>
-                            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                          {rejectingId === app.id && (
+                            <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
                               <input
                                 value={rejectReason}
                                 onChange={e => setRejectReason(e.target.value)}
                                 placeholder="Reason (optional)"
-                                style={{ flex: 1, padding: "8px 12px", border: "1.5px solid rgba(0,0,0,0.13)", background: "#f7f5f0", fontSize: "0.78rem", fontFamily: "'DM Sans',monospace", outline: "none", borderRadius: RADIUS }}
+                                style={{ padding: "10px 12px", border: "1.5px solid rgba(0,0,0,0.13)", background: "#f7f5f0", fontSize: "16px", fontFamily: "'DM Sans',sans-serif", outline: "none", borderRadius: RADIUS }}
                               />
-                              <button onClick={() => rejectApp(app)} style={btn("#b8953a","white")}>Confirm Reject</button>
-                              <button onClick={() => { setRejectingId(null); setRejectReason(""); }} style={btn("#f7f5f0","#6a7260")}>Cancel</button>
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <button onClick={() => rejectApp(app)} style={btn("#b8953a", "white", { flex: 1, padding: "12px 16px" })}>Confirm reject</button>
+                                <button onClick={() => { setRejectingId(null); setRejectReason(""); }} style={btn("#f7f5f0", "#6a7260", { flex: 1, padding: "12px 16px" })}>Cancel</button>
+                              </div>
                             </div>
-                          </td>
-                        </tr>
+                          )}
+                        </div>
                       )}
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ── INVITATIONS TAB ── */}
         {tab === "invitations" && (

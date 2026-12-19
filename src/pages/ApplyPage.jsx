@@ -115,6 +115,7 @@ export default function ApplyPage({ settings, setPage }) {
         setAppId(id);
       }
 
+      let imageUrl = null;
       if (imageFile) {
         setSavingStep("Preparing image…");
         let upload = imageFile;
@@ -126,9 +127,24 @@ export default function ApplyPage({ settings, setPage }) {
         await withTimeout(uploadBytes(fileRef2, upload, { contentType: upload.type || "image/jpeg" }), 90000,
           "Your application was saved, but the image upload timed out. Tap submit to try the image again.");
         const url = await getDownloadURL(fileRef2);
+        imageUrl = url;
         await withTimeout(updateDoc(doc(db, "applications", id), { artworkImageUrl: url }), 20000,
           "Your application was saved, but linking the image timed out. Tap submit to try again.");
       }
+
+      // Email the admin about the new application (Brevo, via Netlify function). Never blocks the applicant.
+      fetch("/api/notify-application", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name.trim(), email,
+          location: form.location.trim(), bio: form.bio.trim(),
+          artistStatement: form.artistStatement.trim(),
+          artworkTitle: form.artworkTitle.trim(), artworkDescription: form.artworkDescription.trim(),
+          artworkImageUrl: imageUrl,
+        }),
+      }).catch(err => console.warn("Admin notification failed", err));
 
       setStep(4);
     } catch (err) {
