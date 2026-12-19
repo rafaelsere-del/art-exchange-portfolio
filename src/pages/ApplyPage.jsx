@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { db, storage } from "../firebase";
-import { collection, addDoc, getDocs, query, where, updateDoc, doc } from "firebase/firestore";
+import { collection, getDocs, query, where, setDoc, doc } from "firebase/firestore";
 import { ref as storageRef, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { Field, FieldArea } from "../components/Fields";
 import { btnPrimary, btnAccent, btnOutline, RADIUS } from "../styles/theme";
@@ -15,7 +15,7 @@ function uploadWithProgress(ref, blob, onPct) {
     let stall = setTimeout(stalled, 30000);
     function stalled() {
       task.cancel();
-      reject(new Error(`Your application was saved, but the image upload stopped at ${pct}%. Check your connection and tap the button to try the image again.`));
+      reject(new Error(`The image upload stopped at ${pct}%. Check your connection and tap submit to try again.`));
     }
     task.on("state_changed",
       snap => {
@@ -29,7 +29,7 @@ function uploadWithProgress(ref, blob, onPct) {
       err => {
         clearTimeout(stall);
         if (err?.code === "storage/canceled") return; // already rejected by stalled()
-        reject(new Error(`Your application was saved, but the image upload failed (${err?.code || err?.message || "unknown"}). Tap the button to try the image again.`));
+        reject(new Error(`The image upload failed (${err?.code || err?.message || "unknown"}). Tap submit to try again.`));
       },
       () => { clearTimeout(stall); resolve(); }
     );
@@ -49,7 +49,7 @@ export default function ApplyPage({ settings, setPage }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savingStep, setSavingStep] = useState("");
-  const [appId, setAppId] = useState(null); // set once the application is saved, so a retry only redoes the image
+  const [appId, setAppId] = useState(null); // application id, kept so a retry reuses the same image path
   const fileRef = useRef();
 
   const handle = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }));
@@ -109,41 +109,28 @@ export default function ApplyPage({ settings, setPage }) {
     setSaving(true);
     try {
       const email = form.email.trim().toLowerCase();
-      let id = appId;
 
-      if (!id) {
-        // Duplicate check. If it can't run (rules or network), don't block the applicant.
-        setSavingStep("Checking…");
-        try {
-          const existing = await withTimeout(
-            getDocs(query(collection(db, "applications"),
-              where("email", "==", email),
-              where("status", "in", ["pending", "accepted"]))),
-            12000, "check timed out");
-          if (!existing.empty) {
-            setError("An application for this email already exists. Check your status from the sign-in page.");
-            return;
-          }
-        } catch (checkErr) {
-          console.warn("Duplicate check skipped:", checkErr);
+      // Duplicate check. New applicants aren't signed in, so the rules may refuse it: then skip it.
+      setSavingStep("Checking…");
+      try {
+        const existing = await withTimeout(
+          getDocs(query(collection(db, "applications"),
+            where("email", "==", email),
+            where("status", "in", ["pending", "accepted"]))),
+          12000, "check timed out");
+        if (!existing.empty) {
+          setError("An application for this email already exists. Check your status from the sign-in page.");
+          return;
         }
-
-        setSavingStep("Saving application…");
-        const docRef = await withTimeout(addDoc(collection(db, "applications"), {
-          name: form.name.trim(),
-          email,
-          bio: form.bio.trim() || "Artist & collector",
-          location: form.location.trim() || "Somewhere beautiful",
-          artistStatement: form.artistStatement.trim(),
-          artworkTitle: form.artworkTitle.trim(),
-          artworkDescription: form.artworkDescription.trim(),
-          artworkImageUrl: null,
-          status: "pending",
-          createdAt: new Date()
-        }), 20000, "Saving your application timed out. Check your connection and try again.");
-        id = docRef.id;
-        setAppId(id);
+      } catch (checkErr) {
+        console.warn("Duplicate check skipped:", checkErr);
       }
+
+      // Applicants can create an application but not edit it afterwards (Firestore rules),
+      // so the image is uploaded first and the application is created with it in one write.
+      // The id is kept between attempts so a retry reuses the same image path.
+      const id = appId || doc(collection(db, "applications")).id;
+      if (!appId) setAppId(id);
 
       let imageUrl = null;
       if (imageFile) {
@@ -155,11 +142,22 @@ export default function ApplyPage({ settings, setPage }) {
         setSavingStep("Uploading image…");
         const fileRef2 = storageRef(storage, `applications/${id}/artwork.jpg`);
         await uploadWithProgress(fileRef2, upload, pct => setSavingStep(`Uploading image… ${pct}%`));
-        const url = await withTimeout(getDownloadURL(fileRef2), 20000, "Getting the image link timed out. Tap submit to try again.");
-        imageUrl = url;
-        await withTimeout(updateDoc(doc(db, "applications", id), { artworkImageUrl: url }), 20000,
-          "Your application was saved, but linking the image timed out. Tap submit to try again.");
+        imageUrl = await withTimeout(getDownloadURL(fileRef2), 20000, "Getting the image link timed out. Tap submit to try again.");
       }
+
+      setSavingStep("Saving application…");
+      await withTimeout(setDoc(doc(db, "applications", id), {
+        name: form.name.trim(),
+        email,
+        bio: form.bio.trim() || "Artist & collector",
+        location: form.location.trim() || "Somewhere beautiful",
+        artistStatement: form.artistStatement.trim(),
+        artworkTitle: form.artworkTitle.trim(),
+        artworkDescription: form.artworkDescription.trim(),
+        artworkImageUrl: imageUrl,
+        status: "pending",
+        createdAt: new Date()
+      }), 20000, "Saving your application timed out. Check your connection and try again.");
 
       // Email the admin about the new application (Brevo, via Netlify function). Never blocks the applicant.
       fetch("/api/notify-application", {
@@ -336,7 +334,7 @@ export default function ApplyPage({ settings, setPage }) {
               style={btnAccent({ width: "100%", marginBottom: 12, opacity: saving ? 0.6 : 1 })}
               onMouseOver={e => { if (!saving) e.currentTarget.style.background = "#e8613e"; }}
               onMouseOut={e => { if (!saving) e.currentTarget.style.background = "#b8953a"; }}>
-              {saving ? (savingStep || "Submitting…") : appId ? "Retry image upload →" : "Submit Application →"}
+              {saving ? (savingStep || "Submitting…") : "Submit Application →"}
             </button>
           </>
         )}
