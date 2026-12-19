@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { adminFetch } from "../utils/adminFetch";
 
 // ── Fonts & Global styles ─────────────────────────────────────────────────────
 const GLOBAL_STYLE = `
@@ -152,7 +153,7 @@ async function sendEmail(artist, draft) {
   const subject = `Una invitación de Axia Art — intercambiá tu obra sin dinero`;
   const htmlContent = templateInvitacion({ artistName: artist.name, message: draft });
 
-  const res = await fetch("/api/send-email", {
+  const res = await adminFetch("/api/send-email", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

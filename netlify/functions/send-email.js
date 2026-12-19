@@ -1,6 +1,17 @@
-export default async (req, context) => {
+import { requireAdmin } from "../lib/auth.js";
+
+// Sends an email through Brevo. Admins only: the request must carry the signed in admin's Firebase token.
+export default async (req) => {
   if (req.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
+  }
+
+  const auth = await requireAdmin(req);
+  if (!auth.ok) {
+    return new Response(JSON.stringify({ error: auth.error }), {
+      status: auth.status,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
   const { to, toName, subject, htmlContent } = await req.json();

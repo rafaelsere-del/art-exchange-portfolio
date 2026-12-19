@@ -8,6 +8,7 @@ import ArtSVG from "../components/ArtSVG";
 import OutreachPage from "./OutreachPage";
 import SwipeDemoAdmin from "../components/SwipeDemoAdmin";
 import { templateAceptacion } from "./emailTemplates";
+import { adminFetch } from "../utils/adminFetch";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 const btn = (bg, color, extra = {}) => ({
@@ -134,7 +135,7 @@ return { uid: d.id, ...userData, artworks, hasArtwork: artworks.length > 0 };
     setApplications(prev => prev.map(a => a.id === app.id ? { ...a, status: "accepted" } : a));
     const completeUrl = `${window.location.origin}/?complete=${app.id}`;
     try {
-      await fetch("/api/send-email", {
+      await adminFetch("/api/send-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
