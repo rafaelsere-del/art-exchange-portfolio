@@ -3,7 +3,7 @@ import { storage, auth } from "./firebase";
 import { ref, uploadBytesResumable, uploadBytes, getDownloadURL } from "firebase/storage";
 import { onAuthStateChanged } from "firebase/auth";
 import { db } from "./firebase";
-import { collection, addDoc, updateDoc, doc, getDocs, query, where } from "firebase/firestore";
+import { collection, addDoc, updateDoc, doc, getDocs, query, where, setDoc } from "firebase/firestore";
 import { toJpeg, withTimeout } from "./utils/images";
 
 const out = document.getElementById("log");
@@ -36,6 +36,7 @@ onAuthStateChanged(auth, async user => {
   const blob = await makeJpeg();
   log("test image:", blob.size, "bytes");
 
+  if (!location.search.includes("only4")) {
   const id = "_uploadtest_" + Date.now();
   log(`TEST 1 resumable upload to applications/${id}/artwork.jpg`);
   const ok = await resumable(`applications/${id}/artwork.jpg`, blob);
@@ -80,10 +81,26 @@ onAuthStateChanged(auth, async user => {
       log("  url ok");
       try { await withTimeout(updateDoc(doc(db, "applications", d.id), { artworkImageUrl: url }), 20000, "updateDoc timeout"); log("  updateDoc ok"); }
       catch (e) { log("  updateDoc ERROR", e.code || "", e.message); }
-      const n = await fetch("/api/notify-application", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Upload test (Claude, please delete)", email: "uploadtest@example.com", artworkTitle: "test", artworkImageUrl: url }) });
-      log("  notify-application:", n.status, await n.text());
     }
   } catch (e) { log("  TEST 3 ERROR", e.code || "", e.message); }
+
+  }
+
+  log("TEST 4 image first, then create the application with the image (setDoc)");
+  try {
+    const newRef = doc(collection(db, "applications"));
+    const blob2 = await makeJpeg();
+    const ok = await resumable(`applications/${newRef.id}/artwork.jpg`, blob2);
+    const url = ok ? await getDownloadURL(ref(storage, `applications/${newRef.id}/artwork.jpg`)) : null;
+    await withTimeout(setDoc(newRef, {
+      name: "Upload test 4 (Claude, please delete)", email: "uploadtest4@example.com", bio: "test", location: "test",
+      artistStatement: "test", artworkTitle: "test", artworkDescription: "test", artworkImageUrl: url,
+      status: "pending", createdAt: new Date(),
+    }), 20000, "setDoc timeout");
+    log("  setDoc with image ok", newRef.id);
+  } catch (e) { log("  TEST 4 ERROR", e.code || "", e.message); }
+  const n2 = await fetch("/api/notify-application", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Upload test (Claude, please delete)", email: "rafael.sere@gmail.com", artworkTitle: "test" }) });
+  log("  notify-application:", n2.status, await n2.text());
   log("FINISHED");
 }, { once: true });

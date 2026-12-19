@@ -72,7 +72,7 @@ export default async (req) => {
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     console.error("Brevo error", res.status, data);
-    return json({ error: "Email failed" }, 502);
+    return json({ error: "Email failed", brevoStatus: res.status, brevoCode: data?.code, brevoMessage: data?.message }, 502);
   }
   return json({ success: true });
 };
