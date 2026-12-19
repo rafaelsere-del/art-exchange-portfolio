@@ -4,6 +4,7 @@ import { collection, addDoc, getDocs, query, where, updateDoc, doc } from "fireb
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import { Field, FieldArea } from "../components/Fields";
 import { btnPrimary, btnAccent, btnOutline, RADIUS } from "../styles/theme";
+import { toJpeg, withTimeout } from "../utils/images";
 
 export default function ApplyPage({ settings, setPage }) {
   const [step, setStep] = useState(1);
@@ -17,6 +18,8 @@ export default function ApplyPage({ settings, setPage }) {
   const [imageError, setImageError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savingStep, setSavingStep] = useState("");
+  const [appId, setAppId] = useState(null); // set once the application is saved, so a retry only redoes the image
   const fileRef = useRef();
 
   const handle = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }));
@@ -75,43 +78,65 @@ export default function ApplyPage({ settings, setPage }) {
     setError("");
     setSaving(true);
     try {
-      const existing = await getDocs(
-        query(collection(db, "applications"),
-          where("email", "==", form.email.trim().toLowerCase()),
-          where("status", "in", ["pending", "accepted"])
-        )
-      );
-      if (!existing.empty) {
-        setError("An application for this email already exists. Check your status from the sign-in page.");
-        setSaving(false);
-        return;
+      const email = form.email.trim().toLowerCase();
+      let id = appId;
+
+      if (!id) {
+        // Duplicate check. If it can't run (rules or network), don't block the applicant.
+        setSavingStep("Checking…");
+        try {
+          const existing = await withTimeout(
+            getDocs(query(collection(db, "applications"),
+              where("email", "==", email),
+              where("status", "in", ["pending", "accepted"]))),
+            12000, "check timed out");
+          if (!existing.empty) {
+            setError("An application for this email already exists. Check your status from the sign-in page.");
+            return;
+          }
+        } catch (checkErr) {
+          console.warn("Duplicate check skipped:", checkErr);
+        }
+
+        setSavingStep("Saving application…");
+        const docRef = await withTimeout(addDoc(collection(db, "applications"), {
+          name: form.name.trim(),
+          email,
+          bio: form.bio.trim() || "Artist & collector",
+          location: form.location.trim() || "Somewhere beautiful",
+          artistStatement: form.artistStatement.trim(),
+          artworkTitle: form.artworkTitle.trim(),
+          artworkDescription: form.artworkDescription.trim(),
+          artworkImageUrl: null,
+          status: "pending",
+          createdAt: new Date()
+        }), 20000, "Saving your application timed out. Check your connection and try again.");
+        id = docRef.id;
+        setAppId(id);
       }
 
-      const docRef = await addDoc(collection(db, "applications"), {
-        name: form.name.trim(),
-        email: form.email.trim().toLowerCase(),
-        bio: form.bio.trim() || "Artist & collector",
-        location: form.location.trim() || "Somewhere beautiful",
-        artistStatement: form.artistStatement.trim(),
-        artworkTitle: form.artworkTitle.trim(),
-        artworkDescription: form.artworkDescription.trim(),
-        artworkImageUrl: null,
-        status: "pending",
-        createdAt: new Date()
-      });
-
       if (imageFile) {
-        const fileRef2 = storageRef(storage, `applications/${docRef.id}/artwork.jpg`);
-        await uploadBytes(fileRef2, imageFile);
+        setSavingStep("Preparing image…");
+        let upload = imageFile;
+        try { upload = await toJpeg(imageFile, setSavingStep); }
+        catch (imgErr) { console.warn("Image conversion skipped:", imgErr); }
+
+        setSavingStep("Uploading image…");
+        const fileRef2 = storageRef(storage, `applications/${id}/artwork.jpg`);
+        await withTimeout(uploadBytes(fileRef2, upload, { contentType: upload.type || "image/jpeg" }), 90000,
+          "Your application was saved, but the image upload timed out. Tap submit to try the image again.");
         const url = await getDownloadURL(fileRef2);
-        await updateDoc(doc(db, "applications", docRef.id), { artworkImageUrl: url });
+        await withTimeout(updateDoc(doc(db, "applications", id), { artworkImageUrl: url }), 20000,
+          "Your application was saved, but linking the image timed out. Tap submit to try again.");
       }
 
       setStep(4);
     } catch (err) {
-      setError("Error submitting application: " + err.message);
+      console.error("Application submit failed", err);
+      setError("Error submitting application: " + (err?.message || err?.code || "unknown error"));
     } finally {
       setSaving(false);
+      setSavingStep("");
     }
   };
 
@@ -266,7 +291,7 @@ export default function ApplyPage({ settings, setPage }) {
               style={btnAccent({ width: "100%", marginBottom: 12, opacity: saving ? 0.6 : 1 })}
               onMouseOver={e => { if (!saving) e.currentTarget.style.background = "#e8613e"; }}
               onMouseOut={e => { if (!saving) e.currentTarget.style.background = "#b8953a"; }}>
-              {saving ? "Submitting…" : "Submit Application →"}
+              {saving ? (savingStep || "Submitting…") : appId ? "Retry image upload →" : "Submit Application →"}
             </button>
           </>
         )}
